@@ -1,0 +1,612 @@
+import React, { useRef, useState } from 'react';
+import { Canvas } from 'fabric';
+import {
+  Sparkles,
+  ImagePlus,
+  Scissors,
+  Maximize2,
+  Wand2,
+  Loader2,
+  Upload,
+  CheckCircle2,
+} from 'lucide-react';
+import { BANNER_PRESETS, pickClosestAspectRatio } from '../constants/presets';
+import { BannerPreset, CopyVariant } from '../types/banner';
+import { generateBackgroundImage, generateBannerCopies } from '../utils/api';
+import { removeSolidBackground } from '../utils/bgRemover';
+import {
+  addImageToCanvas,
+  applyVariantToCanvas,
+  setCanvasBackgroundImage,
+} from '../utils/canvasLayout';
+
+interface AiStudioPanelProps {
+  canvas: Canvas | null;
+  canvasWidth: number;
+  canvasHeight: number;
+  onResizeCanvas: (width: number, height: number, smart: boolean) => void;
+  onSyncLayers: () => void;
+  onSaveHistory: () => void;
+  onError: (msg: string) => void;
+}
+
+type TabKey = 'ai' | 'assets' | 'sizes';
+
+export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
+  canvas,
+  canvasWidth,
+  canvasHeight,
+  onResizeCanvas,
+  onSyncLayers,
+  onSaveHistory,
+  onError,
+}) => {
+  const [tab, setTab] = useState<TabKey>('ai');
+
+  // AI Form state
+  const [productName, setProductName] = useState('เซรั่มวิตามินซีเข้มข้น');
+  const [promotion, setPromotion] = useState('ลดสูงสุด 50% ส่งฟรีทั่วไทย');
+  const [targetAudience, setTargetAudience] = useState('คนทำงาน วัย 22-40 ปี');
+  const [brandTone, setBrandTone] = useState('ทันสมัย น่าเชื่อถือ');
+  const [variants, setVariants] = useState<CopyVariant[]>([]);
+  const [loadingCopy, setLoadingCopy] = useState(false);
+  const [loadingBgIdx, setLoadingBgIdx] = useState<number | null>(null);
+  const [customBgPrompt, setCustomBgPrompt] = useState('');
+  const [loadingCustomBg, setLoadingCustomBg] = useState(false);
+
+  // Asset / BG Removal state
+  const [rawProductUrl, setRawProductUrl] = useState<string>('');
+  const [cleanProductUrl, setCleanProductUrl] = useState<string>('');
+  const [tolerance, setTolerance] = useState<number>(36);
+  const [removingBg, setRemovingBg] = useState(false);
+  const productInputRef = useRef<HTMLInputElement>(null);
+  const logoInputRef = useRef<HTMLInputElement>(null);
+
+  // Custom size state
+  const [customW, setCustomW] = useState(canvasWidth);
+  const [customH, setCustomH] = useState(canvasHeight);
+  const [smartResize, setSmartResize] = useState(true);
+
+  const handleGenerateCopy = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!productName.trim()) return;
+    setLoadingCopy(true);
+    onError('');
+    try {
+      const res = await generateBannerCopies({
+        productName: productName.trim(),
+        promotion: promotion.trim(),
+        targetAudience: targetAudience.trim(),
+        brandTone: brandTone.trim(),
+        bannerSizeLabel: `${canvasWidth}x${canvasHeight}`,
+      });
+      setVariants(res.variants || []);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'ไม่สามารถสร้างข้อความได้');
+    } finally {
+      setLoadingCopy(false);
+    }
+  };
+
+  const handleApplyVariant = async (
+    variant: CopyVariant,
+    idx: number,
+    withAiBg: boolean,
+  ) => {
+    if (!canvas) return;
+    setLoadingBgIdx(idx);
+    onError('');
+    try {
+      let bgUrl: string | undefined;
+      if (withAiBg && variant.bgPrompt) {
+        const aspectRatio = pickClosestAspectRatio(canvasWidth, canvasHeight);
+        const imgRes = await generateBackgroundImage({
+          prompt: variant.bgPrompt,
+          aspectRatio,
+        });
+        bgUrl = imgRes.dataUrl;
+      }
+      await applyVariantToCanvas(
+        canvas,
+        variant,
+        canvasWidth,
+        canvasHeight,
+        bgUrl,
+      );
+      onSyncLayers();
+      onSaveHistory();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'ไม่สามารถใช้เทมเพลตนี้ได้');
+    } finally {
+      setLoadingBgIdx(null);
+    }
+  };
+
+  const handleGenerateCustomBg = async () => {
+    if (!canvas || !customBgPrompt.trim()) return;
+    setLoadingCustomBg(true);
+    onError('');
+    try {
+      const aspectRatio = pickClosestAspectRatio(canvasWidth, canvasHeight);
+      const imgRes = await generateBackgroundImage({
+        prompt: customBgPrompt.trim(),
+        aspectRatio,
+      });
+      await setCanvasBackgroundImage(
+        canvas,
+        imgRes.dataUrl,
+        canvasWidth,
+        canvasHeight,
+      );
+      onSyncLayers();
+      onSaveHistory();
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'สร้างภาพพื้นหลังไม่สำเร็จ');
+    } finally {
+      setLoadingCustomBg(false);
+    }
+  };
+
+  const handleFileRead = (file: File, cb: (dataUrl: string) => void) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') cb(reader.result);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleProductUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    handleFileRead(file, (url) => {
+      setRawProductUrl(url);
+      setCleanProductUrl('');
+    });
+    e.target.value = '';
+  };
+
+  const handleRemoveBg = async () => {
+    if (!rawProductUrl) return;
+    setRemovingBg(true);
+    try {
+      const result = await removeSolidBackground(rawProductUrl, tolerance);
+      setCleanProductUrl(result);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'ลบพื้นหลังไม่สำเร็จ');
+    } finally {
+      setRemovingBg(false);
+    }
+  };
+
+  const handleAddProductToCanvas = async () => {
+    if (!canvas) return;
+    const src = cleanProductUrl || rawProductUrl;
+    if (!src) return;
+    await addImageToCanvas(
+      canvas,
+      src,
+      'product',
+      'รูปสินค้า',
+      canvasWidth,
+      canvasHeight,
+    );
+    onSyncLayers();
+    onSaveHistory();
+  };
+
+  const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !canvas) return;
+    handleFileRead(file, async (url) => {
+      await addImageToCanvas(
+        canvas,
+        url,
+        'logo',
+        'โลโก้แบรนด์',
+        canvasWidth,
+        canvasHeight,
+      );
+      onSyncLayers();
+      onSaveHistory();
+    });
+    e.target.value = '';
+  };
+
+  const selectPreset = (preset: BannerPreset) => {
+    setCustomW(preset.width);
+    setCustomH(preset.height);
+    onResizeCanvas(preset.width, preset.height, smartResize);
+  };
+
+  return (
+    <div className="flex flex-col h-full">
+      {/* Sub-navigation Tabs */}
+      <div className="grid grid-cols-3 border-b border-slate-800 bg-slate-900/60">
+        <button
+          onClick={() => setTab('ai')}
+          className={`flex items-center justify-center gap-1.5 py-3 text-xs font-semibold border-b-2 transition cursor-pointer ${
+            tab === 'ai'
+              ? 'border-indigo-500 text-indigo-300 bg-indigo-500/10'
+              : 'border-transparent text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+          <span>Gemini AI</span>
+        </button>
+        <button
+          onClick={() => setTab('assets')}
+          className={`flex items-center justify-center gap-1.5 py-3 text-xs font-semibold border-b-2 transition cursor-pointer ${
+            tab === 'assets'
+              ? 'border-indigo-500 text-indigo-300 bg-indigo-500/10'
+              : 'border-transparent text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <ImagePlus className="w-3.5 h-3.5" />
+          <span>สินค้า/โลโก้</span>
+        </button>
+        <button
+          onClick={() => setTab('sizes')}
+          className={`flex items-center justify-center gap-1.5 py-3 text-xs font-semibold border-b-2 transition cursor-pointer ${
+            tab === 'sizes'
+              ? 'border-indigo-500 text-indigo-300 bg-indigo-500/10'
+              : 'border-transparent text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <Maximize2 className="w-3.5 h-3.5" />
+          <span>ขนาดแบนเนอร์</span>
+        </button>
+      </div>
+
+      {/* Tab Contents */}
+      <div className="flex-1 overflow-y-auto p-4 space-y-5">
+        {tab === 'ai' && (
+          <>
+            <form onSubmit={handleGenerateCopy} className="space-y-3">
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">
+                  สินค้า / บริการ *
+                </label>
+                <input
+                  type="text"
+                  value={productName}
+                  onChange={(e) => setProductName(e.target.value)}
+                  placeholder="เช่น กาแฟสกัดเย็นออร์แกนิก"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">
+                  โปรโมชั่น / จุดเด่น
+                </label>
+                <input
+                  type="text"
+                  value={promotion}
+                  onChange={(e) => setPromotion(e.target.value)}
+                  placeholder="เช่น ซื้อ 1 แถม 1 เฉพาะวันนี้"
+                  className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">
+                    กลุ่มเป้าหมาย
+                  </label>
+                  <input
+                    type="text"
+                    value={targetAudience}
+                    onChange={(e) => setTargetAudience(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">
+                    โทนแบรนด์
+                  </label>
+                  <input
+                    type="text"
+                    value={brandTone}
+                    onChange={(e) => setBrandTone(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={loadingCopy || !productName.trim()}
+                className="w-full flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white font-semibold py-2.5 rounded-xl text-xs transition cursor-pointer shadow-lg shadow-indigo-500/20"
+              >
+                {loadingCopy ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Gemini กำลังคิด 3 สไตล์...</span>
+                  </>
+                ) : (
+                  <>
+                    <Wand2 className="w-4 h-4" />
+                    <span>ให้ Gemini คิดข้อความ & ธีม 3 สไตล์</span>
+                  </>
+                )}
+              </button>
+            </form>
+
+            {/* Copy Variants */}
+            {variants.length > 0 && (
+              <div className="space-y-3 pt-2 border-t border-slate-800">
+                <p className="text-xs font-semibold text-slate-300">
+                  เลือกสไตล์ที่ชอบ:
+                </p>
+                {variants.map((v, idx) => (
+                  <div
+                    key={`${v.style}-${idx}`}
+                    className="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-2"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-300">
+                        {v.styleLabel || v.style}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {[v.palette.bg, v.palette.accent, v.palette.ctaBg].map(
+                          (c, i) => (
+                            <span
+                              key={i}
+                              className="w-3.5 h-3.5 rounded-full border border-white/20"
+                              style={{ backgroundColor: c }}
+                            />
+                          ),
+                        )}
+                      </div>
+                    </div>
+
+                    <p className="text-sm font-bold text-white leading-snug">
+                      {v.headline}
+                    </p>
+                    <p className="text-xs text-slate-400 leading-relaxed">
+                      {v.subheadline}
+                    </p>
+
+                    <div className="flex gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={loadingBgIdx !== null}
+                        onClick={() => handleApplyVariant(v, idx, true)}
+                        className="flex-1 flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer"
+                      >
+                        {loadingBgIdx === idx ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-3.5 h-3.5" />
+                        )}
+                        <span>จัดวาง + สร้างภาพพื้นหลัง AI</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={loadingBgIdx !== null}
+                        onClick={() => handleApplyVariant(v, idx, false)}
+                        className="px-2.5 bg-slate-800 hover:bg-slate-700 text-slate-200 py-1.5 rounded-lg text-[11px] cursor-pointer"
+                      >
+                        เฉพาะข้อความ
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Custom AI Background Prompt */}
+            <div className="pt-3 border-t border-slate-800 space-y-2">
+              <label className="block text-xs font-semibold text-slate-300">
+                สร้างเฉพาะภาพพื้นหลัง (Custom Prompt)
+              </label>
+              <textarea
+                rows={2}
+                value={customBgPrompt}
+                onChange={(e) => setCustomBgPrompt(e.target.value)}
+                placeholder="เช่น Minimalist marble podium with soft warm sunlight and botanical shadows"
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
+              />
+              <button
+                type="button"
+                disabled={loadingCustomBg || !customBgPrompt.trim()}
+                onClick={handleGenerateCustomBg}
+                className="w-full flex items-center justify-center gap-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-slate-200 py-2 rounded-xl text-xs font-medium cursor-pointer"
+              >
+                {loadingCustomBg ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                )}
+                <span>สร้างภาพพื้นหลังด้วย Gemini</span>
+              </button>
+            </div>
+          </>
+        )}
+
+        {tab === 'assets' && (
+          <div className="space-y-5">
+            {/* Product Upload + BG Remover */}
+            <div className="space-y-3">
+              <h3 className="text-xs font-semibold text-slate-300">
+                1. รูปสินค้า (พร้อมลบพื้นหลังอัตโนมัติ)
+              </h3>
+              <input
+                ref={productInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleProductUpload}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => productInputRef.current?.click()}
+                className="w-full flex items-center justify-center gap-2 border border-dashed border-slate-700 hover:border-indigo-500 bg-slate-950/60 rounded-xl py-4 text-xs text-slate-300 transition cursor-pointer"
+              >
+                <Upload className="w-4 h-4 text-indigo-400" />
+                <span>อัปโหลดรูปสินค้า (PNG / JPG / WebP)</span>
+              </button>
+
+              {rawProductUrl && (
+                <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-3">
+                  <div className="checkerboard-bg rounded-lg h-36 flex items-center justify-center overflow-hidden p-2">
+                    <img
+                      src={cleanProductUrl || rawProductUrl}
+                      alt="Product preview"
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between text-[11px] text-slate-400 mb-1">
+                      <span>ความแรงการลบพื้นหลัง (Tolerance)</span>
+                      <span>{tolerance}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={10}
+                      max={90}
+                      value={tolerance}
+                      onChange={(e) => setTolerance(Number(e.target.value))}
+                      className="w-full accent-indigo-500"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={handleRemoveBg}
+                      disabled={removingBg}
+                      className="flex items-center justify-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-white py-2 rounded-lg text-xs cursor-pointer"
+                    >
+                      <Scissors className="w-3.5 h-3.5 text-amber-400" />
+                      <span>{removingBg ? 'กำลังลบ...' : 'ลบพื้นหลัง'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleAddProductToCanvas}
+                      className="flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white py-2 rounded-lg text-xs font-semibold cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>วางลงแบนเนอร์</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Brand Logo Upload */}
+            <div className="pt-4 border-t border-slate-800 space-y-3">
+              <h3 className="text-xs font-semibold text-slate-300">
+                2. โลโก้แบรนด์ (Brand Logo)
+              </h3>
+              <input
+                ref={logoInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleLogoUpload}
+                className="hidden"
+              />
+              <button
+                type="button"
+                onClick={() => logoInputRef.current?.click()}
+                className="w-full flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-700 rounded-xl py-2.5 text-xs text-slate-200 transition cursor-pointer"
+              >
+                <ImagePlus className="w-4 h-4 text-emerald-400" />
+                <span>อัปโหลดและวางโลโก้บนแบนเนอร์</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {tab === 'sizes' && (
+          <div className="space-y-4">
+            <label className="flex items-center justify-between bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 cursor-pointer">
+              <div>
+                <p className="text-xs font-semibold text-white">
+                  Smart Resize (จัดวางใหม่อัตโนมัติ)
+                </p>
+                <p className="text-[11px] text-slate-400">
+                  ปรับตำแหน่งข้อความและสินค้าให้พอดีเมื่อเปลี่ยนขนาด
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={smartResize}
+                onChange={(e) => setSmartResize(e.target.checked)}
+                className="accent-indigo-500 w-4 h-4"
+              />
+            </label>
+
+            {/* Custom Size */}
+            <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2.5">
+              <p className="text-xs font-semibold text-slate-300">
+                กำหนดขนาดเอง (Custom px)
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="number"
+                  min={100}
+                  max={4000}
+                  value={customW}
+                  onChange={(e) => setCustomW(Number(e.target.value) || 800)}
+                  className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                  placeholder="กว้าง"
+                />
+                <input
+                  type="number"
+                  min={50}
+                  max={4000}
+                  value={customH}
+                  onChange={(e) => setCustomH(Number(e.target.value) || 600)}
+                  className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                  placeholder="สูง"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => onResizeCanvas(customW, customH, smartResize)}
+                className="w-full bg-indigo-600 hover:bg-indigo-500 text-white py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
+              >
+                ปรับขนาดเป็น {customW}×{customH}
+              </button>
+            </div>
+
+            {/* Presets */}
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-slate-400">
+                ขนาดมาตรฐานยอดนิยม
+              </p>
+              {BANNER_PRESETS.map((preset) => {
+                const active =
+                  canvasWidth === preset.width && canvasHeight === preset.height;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => selectPreset(preset)}
+                    className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl border text-left transition cursor-pointer ${
+                      active
+                        ? 'bg-indigo-600/20 border-indigo-500 text-white'
+                        : 'bg-slate-950/70 border-slate-800 text-slate-300 hover:border-slate-700'
+                    }`}
+                  >
+                    <div>
+                      <p className="text-xs font-semibold">{preset.name}</p>
+                      <p className="text-[11px] text-slate-400">
+                        {preset.description}
+                      </p>
+                    </div>
+                    <span className="text-[11px] font-mono text-indigo-300 shrink-0 ml-2">
+                      {preset.width}×{preset.height}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,110 @@
+import {
+  Env,
+  jsonResponse,
+  requireGeminiKey,
+  verifyPasscode,
+} from '../_shared';
+
+interface ImageRequest {
+  prompt: string;
+  aspectRatio?: string;
+}
+
+const VALID_ASPECT_RATIOS = new Set([
+  '1:1',
+  '3:4',
+  '4:3',
+  '9:16',
+  '16:9',
+  '21:9',
+]);
+
+export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
+  const authError = verifyPasscode(request, env);
+  if (authError) return authError;
+
+  const keyOrRes = requireGeminiKey(env);
+  if (keyOrRes instanceof Response) return keyOrRes;
+
+  let body: ImageRequest;
+  try {
+    body = (await request.json()) as ImageRequest;
+  } catch {
+    return jsonResponse({ error: 'รูปแบบข้อมูล JSON ไม่ถูกต้อง' }, 400);
+  }
+
+  const prompt = body.prompt?.trim();
+  if (!prompt) {
+    return jsonResponse({ error: 'กรุณาระบุ Prompt สำหรับสร้างภาพพื้นหลัง' }, 400);
+  }
+
+  const safeRatio = VALID_ASPECT_RATIOS.has(body.aspectRatio ?? '')
+    ? body.aspectRatio!
+    : '16:9';
+
+  const enhancedPrompt = `${prompt}. Professional commercial advertising background photography, studio lighting, high resolution, clean composition with generous negative space for text overlay, strictly NO text, NO letters, NO words, NO numbers, NO watermarks, NO logos.`;
+
+  try {
+    // ใช้ Gemini 2.5 Flash Image สำหรับสร้างภาพพื้นหลังแบนเนอร์
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${encodeURIComponent(keyOrRes)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: enhancedPrompt }] }],
+          generationConfig: {
+            responseModalities: ['IMAGE'],
+            imageConfig: {
+              aspectRatio: safeRatio,
+            },
+          },
+        }),
+      },
+    );
+
+    if (!response.ok) {
+      const errText = await response.text();
+      return jsonResponse(
+        { error: `Gemini Image API Error (${response.status}): ${errText}` },
+        response.status,
+      );
+    }
+
+    const result = (await response.json()) as {
+      candidates?: Array<{
+        content?: {
+          parts?: Array<{
+            inlineData?: { mimeType?: string; data?: string };
+          }>;
+        };
+      }>;
+    };
+
+    const parts = result.candidates?.[0]?.content?.parts ?? [];
+    const imagePart = parts.find((p) => p.inlineData?.data);
+
+    if (!imagePart?.inlineData?.data) {
+      return jsonResponse(
+        { error: 'Gemini ไม่ได้ส่งข้อมูลรูปภาพกลับมา กรุณาลองปรับ Prompt ใหม่' },
+        502,
+      );
+    }
+
+    const mimeType = imagePart.inlineData.mimeType || 'image/png';
+    return jsonResponse({
+      dataUrl: `data:${mimeType};base64,${imagePart.inlineData.data}`,
+      mimeType,
+    });
+  } catch (err) {
+    return jsonResponse(
+      {
+        error:
+          err instanceof Error
+            ? `เกิดข้อผิดพลาดในการสร้างภาพ: ${err.message}`
+            : 'เกิดข้อผิดพลาดที่ไม่ทราบสาเหตุ',
+      },
+      500,
+    );
+  }
+};
