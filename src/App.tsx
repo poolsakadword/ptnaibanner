@@ -294,11 +294,8 @@ export function App() {
           </div>
           <div>
             <h1 className="text-sm font-bold text-white leading-tight">
-              Thai AI Banner Studio
+              PTN Studio
             </h1>
-            <p className="text-[11px] text-slate-400">
-              Powered by Google Gemini & Cloudflare
-            </p>
           </div>
         </div>
 

@@ -35,8 +35,8 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
             <Sparkles className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-lg font-bold text-white">Thai AI Banner Studio</h1>
-            <p className="text-xs text-slate-400">ออกแบบแบนเนอร์โฆษณาด้วย Google Gemini</p>
+            <h1 className="text-lg font-bold text-white">PTN Studio</h1>
+            <p className="text-xs text-slate-400">ออกแบบแบนเนอร์โฆษณาภาษาไทย</p>
           </div>
         </div>
 
