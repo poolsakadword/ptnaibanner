@@ -53,6 +53,9 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
   const [loadingBgIdx, setLoadingBgIdx] = useState<number | null>(null);
   const [customBgPrompt, setCustomBgPrompt] = useState('');
   const [loadingCustomBg, setLoadingCustomBg] = useState(false);
+  const [imageProvider, setImageProvider] = useState<'cloudflare' | 'gemini'>(
+    'cloudflare',
+  );
 
   // Asset / BG Removal state
   const [rawProductUrl, setRawProductUrl] = useState<string>('');
@@ -103,6 +106,7 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
         const imgRes = await generateBackgroundImage({
           prompt: variant.bgPrompt,
           aspectRatio,
+          provider: imageProvider,
         });
         bgUrl = imgRes.dataUrl;
       }
@@ -131,6 +135,7 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
       const imgRes = await generateBackgroundImage({
         prompt: customBgPrompt.trim(),
         aspectRatio,
+        provider: imageProvider,
       });
       await setCanvasBackgroundImage(
         canvas,
@@ -331,6 +336,37 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
                 )}
               </button>
             </form>
+
+            {/* Image Engine Selector */}
+            <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-2.5 space-y-1.5">
+              <p className="text-[11px] font-semibold text-slate-400">
+                ตัวสร้างภาพพื้นหลัง AI
+              </p>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setImageProvider('cloudflare')}
+                  className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                    imageProvider === 'cloudflare'
+                      ? 'bg-emerald-600/20 border-emerald-500 text-emerald-300'
+                      : 'bg-slate-900 border-slate-800 text-slate-400'
+                  }`}
+                >
+                  Cloudflare AI (ฟรี)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setImageProvider('gemini')}
+                  className={`py-1.5 px-2 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                    imageProvider === 'gemini'
+                      ? 'bg-indigo-600/20 border-indigo-500 text-indigo-300'
+                      : 'bg-slate-900 border-slate-800 text-slate-400'
+                  }`}
+                >
+                  Gemini (Billing)
+                </button>
+              </div>
+            </div>
 
             {/* Copy Variants */}
             {variants.length > 0 && (

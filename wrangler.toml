@@ -2,6 +2,9 @@ name = "thai-ai-banner-studio"
 compatibility_date = "2025-02-01"
 pages_build_output_dir = "dist"
 
+[ai]
+binding = "AI"
+
 # ตั้งค่า Environment Variables จริงบน Cloudflare Dashboard หรือผ่าน `wrangler pages secret put`:
 # - GEMINI_API_KEY
 # - APP_PASSCODE (ตัวเลือก: หากตั้งค่าไว้ หน้าเว็บจะถามรหัสผ่านก่อนใช้งาน)

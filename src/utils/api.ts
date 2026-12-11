@@ -66,7 +66,8 @@ export async function generateBannerCopies(payload: {
 export async function generateBackgroundImage(payload: {
   prompt: string;
   aspectRatio: string;
-}): Promise<{ dataUrl: string; mimeType: string }> {
+  provider?: 'cloudflare' | 'gemini';
+}): Promise<{ dataUrl: string; mimeType: string; provider?: string }> {
   return apiFetch('/api/gemini/image', {
     method: 'POST',
     body: JSON.stringify(payload),

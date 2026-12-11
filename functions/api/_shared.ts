@@ -1,4 +1,5 @@
 export interface Env {
+  AI?: Ai;
   GEMINI_API_KEY?: string;
   APP_PASSCODE?: string;
 }
