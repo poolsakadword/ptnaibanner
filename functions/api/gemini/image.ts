@@ -45,23 +45,36 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const enhancedPrompt = `${prompt}. Professional commercial advertising background photography, studio lighting, high resolution, clean composition with generous negative space for text overlay, strictly NO text, NO letters, NO words, NO numbers, NO watermarks, NO logos.`;
 
   try {
-    // ใช้ Gemini 2.5 Flash Image สำหรับสร้างภาพพื้นหลังแบนเนอร์
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${encodeURIComponent(keyOrRes)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: enhancedPrompt }] }],
-          generationConfig: {
-            responseModalities: ['IMAGE'],
-            imageConfig: {
-              aspectRatio: safeRatio,
+    // ใช้ Gemini 3.1 Flash Lite Image (และ fallback ไป gemini-nano-banana-2.1 หากไม่พบโมเดล)
+    const modelsToTry = ['gemini-3.1-flash-lite-image', 'gemini-nano-banana-2.1'];
+    let response: Response | null = null;
+
+    for (const modelName of modelsToTry) {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(keyOrRes)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts: [{ text: enhancedPrompt }] }],
+            generationConfig: {
+              responseModalities: ['IMAGE'],
+              imageConfig: {
+                aspectRatio: safeRatio,
+              },
             },
-          },
-        }),
-      },
-    );
+          }),
+        },
+      );
+      response = res;
+      if (res.status !== 404) {
+        break;
+      }
+    }
+
+    if (!response) {
+      return jsonResponse({ error: 'ไม่สามารถเชื่อมต่อ Gemini Image API ได้' }, 502);
+    }
 
     if (!response.ok) {
       const errText = await response.text();
