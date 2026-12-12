@@ -36,7 +36,7 @@ export const AuthGate: React.FC<AuthGateProps> = ({ onAuthenticated }) => {
           </div>
           <div>
             <h1 className="text-lg font-bold text-white">PTN Studio</h1>
-            <p className="text-xs text-slate-400">ออกแบบแบนเนอร์โฆษณาภาษาไทย</p>
+            <p className="text-xs text-slate-400">ออกแบบรูปสินค้าและโปรโมชั่น</p>
           </div>
         </div>
 
