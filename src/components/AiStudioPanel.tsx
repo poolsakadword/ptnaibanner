@@ -9,7 +9,10 @@ import {
   Loader2,
   Upload,
   CheckCircle2,
+  Crop,
+  Camera,
 } from 'lucide-react';
+import { ImagePrepModal } from './ImagePrepModal';
 import { BANNER_PRESETS, pickClosestAspectRatio } from '../constants/presets';
 import { BannerPreset, CopyVariant } from '../types/banner';
 import { generateBackgroundImage, generateBannerCopies } from '../utils/api';
@@ -62,6 +65,12 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
   const [cleanProductUrl, setCleanProductUrl] = useState<string>('');
   const [tolerance, setTolerance] = useState<number>(36);
   const [removingBg, setRemovingBg] = useState(false);
+  const [rawLogoUrl, setRawLogoUrl] = useState<string>('');
+  const [prepTarget, setPrepTarget] = useState<'product' | 'logo' | null>(null);
+  const [scenePreset, setScenePreset] = useState<string>(
+    'Luxury white marble podium, soft studio rim lighting, warm champagne bokeh background',
+  );
+  const [generatingScene, setGeneratingScene] = useState(false);
   const productInputRef = useRef<HTMLInputElement>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
 
@@ -201,20 +210,61 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
 
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !canvas) return;
-    handleFileRead(file, async (url) => {
+    if (!file) return;
+    handleFileRead(file, (url) => {
+      setRawLogoUrl(url);
+    });
+    e.target.value = '';
+  };
+
+  const handleAddLogoToCanvas = async () => {
+    if (!canvas || !rawLogoUrl) return;
+    await addImageToCanvas(
+      canvas,
+      rawLogoUrl,
+      'logo',
+      'โลโก้แบรนด์',
+      canvasWidth,
+      canvasHeight,
+    );
+    onSyncLayers();
+    onSaveHistory();
+  };
+
+  const handleGenerateProductScene = async () => {
+    if (!canvas) return;
+    const productSrc = cleanProductUrl || rawProductUrl;
+    if (!productSrc) return;
+    setGeneratingScene(true);
+    onError('');
+    try {
+      const aspectRatio = pickClosestAspectRatio(canvasWidth, canvasHeight);
+      const imgRes = await generateBackgroundImage({
+        prompt: `${scenePreset}, commercial product display stage on the right side, generous empty space on the left for text`,
+        aspectRatio,
+        provider: imageProvider,
+      });
+      await setCanvasBackgroundImage(
+        canvas,
+        imgRes.dataUrl,
+        canvasWidth,
+        canvasHeight,
+      );
       await addImageToCanvas(
         canvas,
-        url,
-        'logo',
-        'โลโก้แบรนด์',
+        productSrc,
+        'product',
+        'รูปสินค้า',
         canvasWidth,
         canvasHeight,
       );
       onSyncLayers();
       onSaveHistory();
-    });
-    e.target.value = '';
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'สร้างฉากสินค้าไม่สำเร็จ');
+    } finally {
+      setGeneratingScene(false);
+    }
   };
 
   const selectPreset = (preset: BannerPreset) => {
@@ -520,11 +570,71 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={handleAddProductToCanvas}
-                      className="flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white py-2 rounded-lg text-xs font-semibold cursor-pointer"
+                      onClick={() => setPrepTarget('product')}
+                      className="flex items-center justify-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-white py-2 rounded-lg text-xs cursor-pointer"
                     >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>วางลงแบนเนอร์</span>
+                      <Crop className="w-3.5 h-3.5 text-sky-400" />
+                      <span>ตัดขอบ/ยางลบ</span>
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleAddProductToCanvas}
+                    className="w-full flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white py-2 rounded-lg text-xs font-semibold cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>วางรูปสินค้าลงแบนเนอร์</span>
+                  </button>
+
+                  {/* AI Product Scene Presets */}
+                  <div className="pt-3 border-t border-slate-800 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-emerald-300 flex items-center gap-1">
+                        <Camera className="w-3.5 h-3.5" />
+                        <span>AI จัดฉากวางสินค้า</span>
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        {imageProvider === 'cloudflare' ? 'Cloudflare ฟรี' : 'Gemini'}
+                      </span>
+                    </div>
+                    <select
+                      value={scenePreset}
+                      onChange={(e) => setScenePreset(e.target.value)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-[11px] text-white"
+                    >
+                      <option value="Luxury white marble podium, soft studio rim lighting, warm champagne bokeh background">
+                        แท่นหินอ่อนหรู (Luxury Marble)
+                      </option>
+                      <option value="Warm wooden cafe table, soft morning sunlight shadows, cozy minimal aesthetic">
+                        โต๊ะไม้คาเฟ่แสงเช้า (Warm Cafe)
+                      </option>
+                      <option value="Clean pastel minimalist studio pedestal, soft diffused daylight, modern e-commerce">
+                        สตูดิโอมินิมอลคลีน (Clean Studio)
+                      </option>
+                      <option value="Futuristic dark podium with vibrant cyan and magenta neon rim lighting">
+                        แสงนีออนเกมมิ่ง (Cyber Neon)
+                      </option>
+                      <option value="Natural stone plinth surrounded by tropical leaves and dappled sunlight">
+                        ธรรมชาติใบไม้แสงแดด (Botanical)
+                      </option>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={generatingScene}
+                      onClick={handleGenerateProductScene}
+                      className="w-full flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white py-2 rounded-lg text-xs font-semibold cursor-pointer"
+                    >
+                      {generatingScene ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {generatingScene
+                          ? 'กำลังสร้างฉากวางสินค้า...'
+                          : 'AI สร้างฉาก + วางสินค้าอัตโนมัติ'}
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -549,8 +659,38 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
                 className="w-full flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-700 rounded-xl py-2.5 text-xs text-slate-200 transition cursor-pointer"
               >
                 <ImagePlus className="w-4 h-4 text-emerald-400" />
-                <span>อัปโหลดและวางโลโก้บนแบนเนอร์</span>
+                <span>อัปโหลดโลโก้แบรนด์</span>
               </button>
+
+              {rawLogoUrl && (
+                <div className="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2.5">
+                  <div className="checkerboard-bg rounded-lg h-24 flex items-center justify-center overflow-hidden p-2">
+                    <img
+                      src={rawLogoUrl}
+                      alt="Logo preview"
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPrepTarget('logo')}
+                      className="flex items-center justify-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-white py-1.5 rounded-lg text-xs cursor-pointer"
+                    >
+                      <Crop className="w-3.5 h-3.5 text-sky-400" />
+                      <span>ตัดขอบ/ยางลบ</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleAddLogoToCanvas}
+                      className="flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white py-1.5 rounded-lg text-xs font-semibold cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>วางลงแบนเนอร์</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -643,6 +783,30 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
           </div>
         )}
       </div>
+
+      {prepTarget && (
+        <ImagePrepModal
+          imageUrl={
+            prepTarget === 'product'
+              ? cleanProductUrl || rawProductUrl
+              : rawLogoUrl
+          }
+          title={
+            prepTarget === 'product'
+              ? 'ตัดขอบ / ยางลบเก็บงานรูปสินค้า'
+              : 'ตัดขอบ / ยางลบเก็บงานโลโก้'
+          }
+          onSave={(editedUrl) => {
+            if (prepTarget === 'product') {
+              setCleanProductUrl(editedUrl);
+            } else {
+              setRawLogoUrl(editedUrl);
+            }
+            setPrepTarget(null);
+          }}
+          onClose={() => setPrepTarget(null)}
+        />
+      )}
     </div>
   );
 };

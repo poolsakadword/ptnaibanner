@@ -1,12 +1,26 @@
 import React, { useEffect, useState } from 'react';
-import { Canvas, FabricObject, Group, Rect, Textbox } from 'fabric';
+import {
+  Canvas,
+  Circle,
+  FabricImage,
+  FabricObject,
+  Group,
+  Rect,
+  Shadow,
+  Textbox,
+  filters,
+} from 'fabric';
 import {
   AlignCenter,
   AlignLeft,
   AlignRight,
   ArrowDown,
   ArrowUp,
+  FlipHorizontal,
+  FlipVertical,
   Plus,
+  RotateCcw,
+  RotateCw,
   Trash2,
   Type,
   Tag,
@@ -161,6 +175,7 @@ export const PropertyPanel: React.FC<PropertyPanelProps> = ({
   const data = getObjectData(selectedObject);
   const isText = selectedObject instanceof Textbox;
   const isGroup = selectedObject instanceof Group;
+  const isImage = selectedObject instanceof FabricImage;
 
   const groupObjects = isGroup ? selectedObject.getObjects() : [];
   const groupRect = groupObjects.find((o) => o instanceof Rect) as Rect | undefined;
@@ -175,6 +190,76 @@ export const PropertyPanel: React.FC<PropertyPanelProps> = ({
     refresh();
     onSyncLayers();
     onSaveHistory();
+  };
+
+  // อ่านค่า Filter ปัจจุบันของ FabricImage
+  const getFilterValue = (
+    typeName: 'Brightness' | 'Contrast' | 'Saturation',
+    prop: 'brightness' | 'contrast' | 'saturation',
+  ): number => {
+    if (!isImage) return 0;
+    const found = selectedObject.filters.find(
+      (f) => f && f.type === typeName,
+    ) as unknown as Record<string, number> | undefined;
+    return found?.[prop] ?? 0;
+  };
+
+  const applyImageFilter = (
+    brightness: number,
+    contrast: number,
+    saturation: number,
+  ) => {
+    if (!isImage) return;
+    const nextFilters = [];
+    if (brightness !== 0) {
+      nextFilters.push(new filters.Brightness({ brightness }));
+    }
+    if (contrast !== 0) {
+      nextFilters.push(new filters.Contrast({ contrast }));
+    }
+    if (saturation !== 0) {
+      nextFilters.push(new filters.Saturation({ saturation }));
+    }
+    selectedObject.filters = nextFilters;
+    selectedObject.applyFilters();
+    canvas.requestRenderAll();
+    refresh();
+    onSaveHistory();
+  };
+
+  const applyImageClip = (shape: 'none' | 'rounded' | 'pill' | 'circle') => {
+    if (!isImage) return;
+    const w = selectedObject.width || 400;
+    const h = selectedObject.height || 400;
+    const minSide = Math.min(w, h);
+
+    updateProp(() => {
+      if (shape === 'none') {
+        selectedObject.set('clipPath', undefined);
+      } else if (shape === 'circle') {
+        selectedObject.set(
+          'clipPath',
+          new Circle({
+            radius: minSide / 2,
+            originX: 'center',
+            originY: 'center',
+          }),
+        );
+      } else {
+        const radius = shape === 'rounded' ? minSide * 0.08 : minSide * 0.2;
+        selectedObject.set(
+          'clipPath',
+          new Rect({
+            width: w,
+            height: h,
+            rx: radius,
+            ry: radius,
+            originX: 'center',
+            originY: 'center',
+          }),
+        );
+      }
+    });
   };
 
   return (
@@ -373,6 +458,217 @@ export const PropertyPanel: React.FC<PropertyPanelProps> = ({
                 className="w-full h-9 rounded-lg bg-slate-950 border border-slate-700 cursor-pointer"
               />
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* FabricImage Controls (Flip, Rotate, Filters, ClipPath, Shadow/Sticker) */}
+      {isImage && (
+        <div className="space-y-3.5">
+          <div>
+            <label className="block text-xs text-slate-400 mb-1.5">
+              พลิกภาพและหมุน
+            </label>
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  updateProp(() => {
+                    selectedObject.set('flipX', !selectedObject.flipX);
+                  })
+                }
+                className={`flex items-center justify-center gap-1 py-1.5 rounded-lg border text-xs cursor-pointer ${
+                  selectedObject.flipX
+                    ? 'bg-indigo-600/20 border-indigo-500 text-indigo-300'
+                    : 'bg-slate-950 border-slate-800 text-slate-300'
+                }`}
+                title="พลิกซ้าย-ขวา"
+              >
+                <FlipHorizontal className="w-3.5 h-3.5" />
+                <span>ซ้าย-ขวา</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  updateProp(() => {
+                    selectedObject.set('flipY', !selectedObject.flipY);
+                  })
+                }
+                className={`flex items-center justify-center gap-1 py-1.5 rounded-lg border text-xs cursor-pointer ${
+                  selectedObject.flipY
+                    ? 'bg-indigo-600/20 border-indigo-500 text-indigo-300'
+                    : 'bg-slate-950 border-slate-800 text-slate-300'
+                }`}
+                title="พลิกบน-ล่าง"
+              >
+                <FlipVertical className="w-3.5 h-3.5" />
+                <span>บน-ล่าง</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  updateProp(() => {
+                    selectedObject.rotate(((selectedObject.angle || 0) + 90) % 360);
+                  })
+                }
+                className="flex items-center justify-center gap-1 py-1.5 rounded-lg border bg-slate-950 border-slate-800 text-slate-300 hover:border-slate-700 text-xs cursor-pointer"
+                title="หมุน 90 องศา"
+              >
+                <RotateCw className="w-3.5 h-3.5" />
+                <span>90°</span>
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs text-slate-400 mb-1.5">
+              รูปทรง / ตัดมุมมน
+            </label>
+            <div className="grid grid-cols-4 gap-1">
+              {(
+                [
+                  { id: 'none', label: 'เดิม' },
+                  { id: 'rounded', label: 'มนเล็ก' },
+                  { id: 'pill', label: 'มนมาก' },
+                  { id: 'circle', label: 'วงกลม' },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => applyImageClip(item.id)}
+                  className="py-1.5 rounded-lg border bg-slate-950 border-slate-800 hover:border-indigo-500 text-[11px] text-slate-300 cursor-pointer"
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs text-slate-400 mb-1.5">
+              เงาและขอบสติกเกอร์
+            </label>
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  updateProp(() => {
+                    selectedObject.set('shadow', undefined);
+                  })
+                }
+                className="py-1.5 rounded-lg border bg-slate-950 border-slate-800 hover:border-slate-700 text-[11px] text-slate-300 cursor-pointer"
+              >
+                ไม่มีเงา
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  updateProp(() => {
+                    selectedObject.set('shadow', makeShadow(0.45, 28, 12));
+                  })
+                }
+                className="py-1.5 rounded-lg border bg-slate-950 border-slate-800 hover:border-indigo-500 text-[11px] text-slate-300 cursor-pointer"
+              >
+                เงาสมจริง
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  updateProp(() => {
+                    selectedObject.set(
+                      'shadow',
+                      new Shadow({
+                        color: '#ffffff',
+                        blur: 16,
+                        offsetX: 0,
+                        offsetY: 0,
+                      }),
+                    );
+                  })
+                }
+                className="py-1.5 rounded-lg border bg-slate-950 border-slate-800 hover:border-indigo-500 text-[11px] text-slate-300 cursor-pointer"
+              >
+                ขอบขาวเรือง
+              </button>
+            </div>
+          </div>
+
+          <div className="pt-2 border-t border-slate-800/80 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-slate-300">
+                ปรับแสงและสี
+              </span>
+              <button
+                type="button"
+                onClick={() => applyImageFilter(0, 0, 0)}
+                className="flex items-center gap-1 text-[11px] text-slate-400 hover:text-white cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>รีเซ็ต</span>
+              </button>
+            </div>
+
+            {(() => {
+              const b = getFilterValue('Brightness', 'brightness');
+              const c = getFilterValue('Contrast', 'contrast');
+              const s = getFilterValue('Saturation', 'saturation');
+              return (
+                <>
+                  <div>
+                    <div className="flex justify-between text-[11px] text-slate-400">
+                      <span>ความสว่าง</span>
+                      <span>{Math.round(b * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-0.4}
+                      max={0.4}
+                      step={0.02}
+                      value={b}
+                      onChange={(e) =>
+                        applyImageFilter(Number(e.target.value), c, s)
+                      }
+                      className="w-full accent-indigo-500"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] text-slate-400">
+                      <span>คอนทราสต์</span>
+                      <span>{Math.round(c * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-0.4}
+                      max={0.4}
+                      step={0.02}
+                      value={c}
+                      onChange={(e) =>
+                        applyImageFilter(b, Number(e.target.value), s)
+                      }
+                      className="w-full accent-indigo-500"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-[11px] text-slate-400">
+                      <span>ความอิ่มสี</span>
+                      <span>{Math.round(s * 100)}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-1}
+                      max={1}
+                      step={0.05}
+                      value={s}
+                      onChange={(e) =>
+                        applyImageFilter(b, c, Number(e.target.value))
+                      }
+                      className="w-full accent-indigo-500"
+                    />
+                  </div>
+                </>
+              );
+            })()}
           </div>
         </div>
       )}
