@@ -9,11 +9,13 @@ import {
   LogOut,
   ZoomIn,
   ZoomOut,
+  FolderOpen,
 } from 'lucide-react';
 import { AiStudioPanel } from './components/AiStudioPanel';
 import { AuthGate } from './components/AuthGate';
 import { ExportModal } from './components/ExportModal';
 import { LayerPanel } from './components/LayerPanel';
+import { ProjectsModal } from './components/ProjectsModal';
 import { PropertyPanel } from './components/PropertyPanel';
 import { checkAuthStatus, clearPasscode } from './utils/api';
 import {
@@ -21,6 +23,7 @@ import {
   getObjectData,
   smartResizeObjects,
 } from './utils/canvasLayout';
+import { loadAutosave, saveAutosave } from './utils/storage';
 
 export function App() {
   // Auth state
@@ -44,6 +47,7 @@ export function App() {
     null,
   );
   const [showExport, setShowExport] = useState(false);
+  const [showProjects, setShowProjects] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
   // Undo / Redo history
@@ -90,6 +94,11 @@ export function App() {
     historyIndexRef.current = next.length - 1;
     setCanUndo(historyIndexRef.current > 0);
     setCanRedo(false);
+    saveAutosave({
+      width: c.getWidth(),
+      height: c.getHeight(),
+      canvasJson: json,
+    });
   }, []);
 
   const restoreHistory = useCallback(
@@ -176,31 +185,43 @@ export function App() {
       saveHistory();
     });
 
-    // Starter template
-    applyVariantToCanvas(
-      canvas,
-      {
-        style: 'flash_sale',
-        styleLabel: 'โปรแรง',
-        headline: 'ลดแรงกลางเดือน สูงสุด 50%',
-        subheadline: 'ช้อปครบ 599.- ส่งฟรีทั่วไทย เฉพาะวันนี้เท่านั้น',
-        badgeText: 'FLASH SALE',
-        ctaText: 'ช้อปเลยตอนนี้',
-        palette: {
-          bg: '#1e1b4b',
-          accent: '#f59e0b',
-          text: '#ffffff',
-          ctaBg: '#4f46e5',
-          ctaText: '#ffffff',
+    // Restore autosaved project or load starter template
+    const saved = loadAutosave();
+    if (saved?.canvasJson && saved.width && saved.height) {
+      canvas.setDimensions({ width: saved.width, height: saved.height });
+      setCanvasWidth(saved.width);
+      setCanvasHeight(saved.height);
+      canvas.loadFromJSON(JSON.parse(saved.canvasJson)).then(() => {
+        canvas.requestRenderAll();
+        syncLayers();
+        saveHistory();
+      });
+    } else {
+      applyVariantToCanvas(
+        canvas,
+        {
+          style: 'flash_sale',
+          styleLabel: 'โปรแรง',
+          headline: 'ลดแรงกลางเดือน สูงสุด 50%',
+          subheadline: 'ช้อปครบ 599.- ส่งฟรีทั่วไทย เฉพาะวันนี้เท่านั้น',
+          badgeText: 'FLASH SALE',
+          ctaText: 'ช้อปเลยตอนนี้',
+          palette: {
+            bg: '#1e1b4b',
+            accent: '#f59e0b',
+            text: '#ffffff',
+            ctaBg: '#4f46e5',
+            ctaText: '#ffffff',
+          },
+          bgPrompt: '',
         },
-        bgPrompt: '',
-      },
-      1200,
-      628,
-    ).then(() => {
-      syncLayers();
-      saveHistory();
-    });
+        1200,
+        628,
+      ).then(() => {
+        syncLayers();
+        saveHistory();
+      });
+    }
 
     return () => {
       canvas.dispose();
@@ -270,6 +291,25 @@ export function App() {
     saveHistory();
   };
 
+  const handleLoadProject = async (
+    width: number,
+    height: number,
+    canvasJson: string,
+  ) => {
+    const c = fabricRef.current;
+    if (!c) return;
+    isRestoringRef.current = true;
+    c.setDimensions({ width, height });
+    setCanvasWidth(width);
+    setCanvasHeight(height);
+    setManualZoom(null);
+    await c.loadFromJSON(JSON.parse(canvasJson));
+    c.requestRenderAll();
+    isRestoringRef.current = false;
+    syncLayers();
+    saveHistory();
+  };
+
   if (!authChecked) {
     return (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-400 text-sm">
@@ -331,6 +371,14 @@ export function App() {
               <Redo2 className="w-4 h-4" />
             </button>
           </div>
+
+          <button
+            onClick={() => setShowProjects(true)}
+            className="flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-1.5 rounded-xl text-xs font-medium transition cursor-pointer"
+          >
+            <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
+            <span className="hidden sm:inline">โปรเจกต์ & แบรนด์</span>
+          </button>
 
           <button
             onClick={() => setShowExport(true)}
@@ -465,6 +513,18 @@ export function App() {
           currentWidth={canvasWidth}
           currentHeight={canvasHeight}
           onClose={() => setShowExport(false)}
+        />
+      )}
+
+      {showProjects && (
+        <ProjectsModal
+          canvas={fabricRef.current}
+          canvasWidth={canvasWidth}
+          canvasHeight={canvasHeight}
+          onLoadProject={handleLoadProject}
+          onSyncLayers={syncLayers}
+          onSaveHistory={saveHistory}
+          onClose={() => setShowProjects(false)}
         />
       )}
     </div>

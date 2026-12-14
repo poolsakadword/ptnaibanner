@@ -11,7 +11,18 @@ import {
   CheckCircle2,
   Crop,
   Camera,
+  LayoutTemplate,
+  QrCode,
+  Tag,
+  Shapes,
 } from 'lucide-react';
+import { ECOM_STICKERS, THAI_TEMPLATES } from '../constants/templates';
+import {
+  addPriceTagGroup,
+  addQrCodeToCanvas,
+  addShapeElement,
+  addStickerBadge,
+} from '../utils/elements';
 import { ImagePrepModal } from './ImagePrepModal';
 import { BANNER_PRESETS, pickClosestAspectRatio } from '../constants/presets';
 import { BannerPreset, CopyVariant } from '../types/banner';
@@ -33,7 +44,7 @@ interface AiStudioPanelProps {
   onError: (msg: string) => void;
 }
 
-type TabKey = 'ai' | 'assets' | 'sizes';
+type TabKey = 'ai' | 'assets' | 'templates' | 'sizes';
 
 export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
   canvas,
@@ -78,6 +89,12 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
   const [customW, setCustomW] = useState(canvasWidth);
   const [customH, setCustomH] = useState(canvasHeight);
   const [smartResize, setSmartResize] = useState(true);
+
+  // Templates & Decor elements state
+  const [oldPriceInput, setOldPriceInput] = useState('จาก 990.-');
+  const [newPriceInput, setNewPriceInput] = useState('เหลือ 490.-');
+  const [qrUrlInput, setQrUrlInput] = useState('https://ptnstudio.pages.dev');
+  const [shapeColor, setShapeColor] = useState('#6366f1');
 
   const handleGenerateCopy = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -276,39 +293,50 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
   return (
     <div className="flex flex-col h-full">
       {/* Sub-navigation Tabs */}
-      <div className="grid grid-cols-3 border-b border-slate-800 bg-slate-900/60">
+      <div className="grid grid-cols-4 border-b border-slate-800 bg-slate-900/60">
         <button
           onClick={() => setTab('ai')}
-          className={`flex items-center justify-center gap-1.5 py-3 text-xs font-semibold border-b-2 transition cursor-pointer ${
+          className={`flex flex-col items-center justify-center gap-0.5 py-2.5 text-[11px] font-semibold border-b-2 transition cursor-pointer ${
             tab === 'ai'
               ? 'border-indigo-500 text-indigo-300 bg-indigo-500/10'
               : 'border-transparent text-slate-400 hover:text-slate-200'
           }`}
         >
           <Sparkles className="w-3.5 h-3.5" />
-          <span>Gemini AI</span>
+          <span>AI</span>
         </button>
         <button
           onClick={() => setTab('assets')}
-          className={`flex items-center justify-center gap-1.5 py-3 text-xs font-semibold border-b-2 transition cursor-pointer ${
+          className={`flex flex-col items-center justify-center gap-0.5 py-2.5 text-[11px] font-semibold border-b-2 transition cursor-pointer ${
             tab === 'assets'
               ? 'border-indigo-500 text-indigo-300 bg-indigo-500/10'
               : 'border-transparent text-slate-400 hover:text-slate-200'
           }`}
         >
           <ImagePlus className="w-3.5 h-3.5" />
-          <span>สินค้า/โลโก้</span>
+          <span>สินค้า</span>
+        </button>
+        <button
+          onClick={() => setTab('templates')}
+          className={`flex flex-col items-center justify-center gap-0.5 py-2.5 text-[11px] font-semibold border-b-2 transition cursor-pointer ${
+            tab === 'templates'
+              ? 'border-indigo-500 text-indigo-300 bg-indigo-500/10'
+              : 'border-transparent text-slate-400 hover:text-slate-200'
+          }`}
+        >
+          <LayoutTemplate className="w-3.5 h-3.5" />
+          <span>เทมเพลต</span>
         </button>
         <button
           onClick={() => setTab('sizes')}
-          className={`flex items-center justify-center gap-1.5 py-3 text-xs font-semibold border-b-2 transition cursor-pointer ${
+          className={`flex flex-col items-center justify-center gap-0.5 py-2.5 text-[11px] font-semibold border-b-2 transition cursor-pointer ${
             tab === 'sizes'
               ? 'border-indigo-500 text-indigo-300 bg-indigo-500/10'
               : 'border-transparent text-slate-400 hover:text-slate-200'
           }`}
         >
           <Maximize2 className="w-3.5 h-3.5" />
-          <span>ขนาดแบนเนอร์</span>
+          <span>ขนาด</span>
         </button>
       </div>
 
@@ -691,6 +719,211 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
                   </div>
                 </div>
               )}
+            </div>
+          </div>
+        )}
+
+        {tab === 'templates' && (
+          <div className="space-y-5">
+            {/* 6 Thai Templates */}
+            <div className="space-y-2.5">
+              <p className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                <LayoutTemplate className="w-3.5 h-3.5 text-indigo-400" />
+                <span>เทมเพลตโปรโมชั่นไทย (คลิกใช้ทันที)</span>
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {THAI_TEMPLATES.map((tpl) => (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={async () => {
+                      if (!canvas) return;
+                      await applyVariantToCanvas(
+                        canvas,
+                        tpl,
+                        canvasWidth,
+                        canvasHeight,
+                      );
+                      onSyncLayers();
+                      onSaveHistory();
+                    }}
+                    className="text-left rounded-xl p-2.5 border border-slate-800 hover:border-indigo-500 transition cursor-pointer"
+                    style={{ backgroundColor: tpl.palette.bg }}
+                  >
+                    <span
+                      className="inline-block text-[9px] font-bold px-1.5 py-0.5 rounded-full mb-1"
+                      style={{
+                        backgroundColor: tpl.palette.accent,
+                        color: tpl.palette.ctaText === '#0f172a' ? '#0f172a' : '#111827',
+                      }}
+                    >
+                      {tpl.tag}
+                    </span>
+                    <p
+                      className="text-[11px] font-bold leading-tight truncate"
+                      style={{ color: tpl.palette.text }}
+                    >
+                      {tpl.title}
+                    </p>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* E-Commerce Stickers */}
+            <div className="pt-3 border-t border-slate-800 space-y-2.5">
+              <p className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                <Tag className="w-3.5 h-3.5 text-amber-400" />
+                <span>สติกเกอร์ E-Commerce ไทย</span>
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {ECOM_STICKERS.map((stk) => (
+                  <button
+                    key={stk.id}
+                    type="button"
+                    onClick={() => {
+                      if (!canvas) return;
+                      addStickerBadge(
+                        canvas,
+                        stk.text,
+                        stk.bgColor,
+                        stk.textColor,
+                        canvasWidth,
+                        canvasHeight,
+                      );
+                      onSyncLayers();
+                      onSaveHistory();
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold shadow cursor-pointer hover:opacity-90"
+                    style={{
+                      backgroundColor: stk.bgColor,
+                      color: stk.textColor,
+                    }}
+                  >
+                    + {stk.text}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Price Tag */}
+            <div className="pt-3 border-t border-slate-800 space-y-2">
+              <p className="text-xs font-semibold text-slate-300">
+                ป้ายราคา (ขีดฆ่าราคาเดิม)
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  value={oldPriceInput}
+                  onChange={(e) => setOldPriceInput(e.target.value)}
+                  placeholder="จาก 990.-"
+                  className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                />
+                <input
+                  type="text"
+                  value={newPriceInput}
+                  onChange={(e) => setNewPriceInput(e.target.value)}
+                  placeholder="เหลือ 490.-"
+                  className="bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  if (!canvas) return;
+                  addPriceTagGroup(
+                    canvas,
+                    oldPriceInput.trim() || 'จาก 990.-',
+                    newPriceInput.trim() || 'เหลือ 490.-',
+                    canvasWidth,
+                    canvasHeight,
+                  );
+                  onSyncLayers();
+                  onSaveHistory();
+                }}
+                className="w-full bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold py-1.5 rounded-lg text-xs cursor-pointer"
+              >
+                + วางป้ายราคาโปรโมชั่น
+              </button>
+            </div>
+
+            {/* QR Code */}
+            <div className="pt-3 border-t border-slate-800 space-y-2">
+              <p className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                <QrCode className="w-3.5 h-3.5 text-emerald-400" />
+                <span>QR Code ลิงก์ร้าน / LINE OA</span>
+              </p>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={qrUrlInput}
+                  onChange={(e) => setQrUrlInput(e.target.value)}
+                  placeholder="https://line.me/..."
+                  className="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!canvas || !qrUrlInput.trim()) return;
+                    await addQrCodeToCanvas(
+                      canvas,
+                      qrUrlInput,
+                      canvasWidth,
+                      canvasHeight,
+                    );
+                    onSyncLayers();
+                    onSaveHistory();
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold cursor-pointer"
+                >
+                  + วาง QR
+                </button>
+              </div>
+            </div>
+
+            {/* Geometric Shapes */}
+            <div className="pt-3 border-t border-slate-800 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                  <Shapes className="w-3.5 h-3.5 text-sky-400" />
+                  <span>รูปทรงตกแต่ง</span>
+                </span>
+                <input
+                  type="color"
+                  value={shapeColor}
+                  onChange={(e) => setShapeColor(e.target.value)}
+                  className="w-6 h-6 rounded bg-transparent border border-slate-700 cursor-pointer"
+                />
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { id: 'rect', label: 'สี่เหลี่ยม' },
+                    { id: 'circle', label: 'วงกลม' },
+                    { id: 'pill', label: 'แถบแคปซูล' },
+                  ] as const
+                ).map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => {
+                      if (!canvas) return;
+                      addShapeElement(
+                        canvas,
+                        s.id,
+                        shapeColor,
+                        canvasWidth,
+                        canvasHeight,
+                      );
+                      onSyncLayers();
+                      onSaveHistory();
+                    }}
+                    className="py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-200 cursor-pointer"
+                  >
+                    + {s.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         )}
