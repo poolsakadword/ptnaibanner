@@ -1051,10 +1051,13 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
               ? cleanProductUrl || rawProductUrl
               : rawLogoUrl
           }
+          originalImageUrl={
+            prepTarget === 'product' ? rawProductUrl : rawLogoUrl
+          }
           title={
             prepTarget === 'product'
-              ? 'ตัดขอบ / ยางลบเก็บงานรูปสินค้า'
-              : 'ตัดขอบ / ยางลบเก็บงานโลโก้'
+              ? 'ตัดขอบ / ยางลบ / แปรงเก็บไว้ (รูปสินค้า)'
+              : 'ตัดขอบ / ยางลบ / แปรงเก็บไว้ (โลโก้)'
           }
           onSave={(editedUrl) => {
             if (prepTarget === 'product') {

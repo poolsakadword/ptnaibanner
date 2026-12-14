@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Crop,
   Eraser,
+  Paintbrush,
   RotateCw,
   Undo2,
   X,
@@ -11,12 +12,13 @@ import {
 
 interface ImagePrepModalProps {
   imageUrl: string;
+  originalImageUrl?: string;
   title?: string;
   onSave: (editedDataUrl: string) => void;
   onClose: () => void;
 }
 
-type ToolMode = 'eraser' | 'crop';
+type ToolMode = 'eraser' | 'restore' | 'crop';
 type AspectPreset = 'free' | '1:1' | '4:3' | '16:9';
 
 interface CropRect {
@@ -28,11 +30,13 @@ interface CropRect {
 
 export const ImagePrepModal: React.FC<ImagePrepModalProps> = ({
   imageUrl,
+  originalImageUrl,
   title = 'ตัดขอบ / ยางลบเก็บงานรูปภาพ',
   onSave,
   onClose,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const origCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [mode, setMode] = useState<ToolMode>('eraser');
   const [brushSize, setBrushSize] = useState<number>(28);
   const [aspect, setAspect] = useState<AspectPreset>('free');
@@ -56,7 +60,7 @@ export const ImagePrepModal: React.FC<ImagePrepModalProps> = ({
     setHistory((prev) => [...prev.slice(-14), snap]);
   };
 
-  const loadIntoCanvas = (src: string) => {
+  const loadIntoCanvas = (src: string, origSrc?: string) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
@@ -78,13 +82,33 @@ export const ImagePrepModal: React.FC<ImagePrepModalProps> = ({
       const snap = ctx.getImageData(0, 0, w, h);
       setHistory([snap]);
       setCropRect(null);
+
+      // เตรียมรูปต้นฉบับไว้สำหรับแปรงกู้คืน (Keep/Restore Brush)
+      const origCanvas = document.createElement('canvas');
+      origCanvas.width = w;
+      origCanvas.height = h;
+      origCanvasRef.current = origCanvas;
+      const oCtx = origCanvas.getContext('2d');
+      if (oCtx) {
+        if (origSrc && origSrc !== src) {
+          const origImg = new Image();
+          origImg.crossOrigin = 'anonymous';
+          origImg.onload = () => {
+            oCtx.clearRect(0, 0, w, h);
+            oCtx.drawImage(origImg, 0, 0, w, h);
+          };
+          origImg.src = origSrc;
+        } else {
+          oCtx.drawImage(img, 0, 0, w, h);
+        }
+      }
     };
     img.src = src;
   };
 
   useEffect(() => {
-    loadIntoCanvas(imageUrl);
-  }, [imageUrl]);
+    loadIntoCanvas(imageUrl, originalImageUrl);
+  }, [imageUrl, originalImageUrl]);
 
   const getCanvasPoint = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -119,6 +143,37 @@ export const ImagePrepModal: React.FC<ImagePrepModalProps> = ({
     ctx.restore();
   };
 
+  const restoreSegment = (
+    from: { x: number; y: number },
+    to: { x: number; y: number },
+  ) => {
+    const canvas = canvasRef.current;
+    const orig = origCanvasRef.current;
+    if (!canvas || !orig) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const dist = Math.hypot(dx, dy);
+    const step = Math.max(2, brushSize * 0.25);
+    const steps = Math.max(1, Math.ceil(dist / step));
+    const radius = brushSize / 2;
+
+    ctx.save();
+    ctx.beginPath();
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const cx = from.x + dx * t;
+      const cy = from.y + dy * t;
+      ctx.moveTo(cx + radius, cy);
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    }
+    ctx.clip();
+    ctx.drawImage(orig, 0, 0, canvas.width, canvas.height);
+    ctx.restore();
+  };
+
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const pt = getCanvasPoint(e);
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -127,6 +182,10 @@ export const ImagePrepModal: React.FC<ImagePrepModalProps> = ({
       isDrawingRef.current = true;
       lastPointRef.current = pt;
       eraseSegment(pt, { x: pt.x + 0.1, y: pt.y + 0.1 });
+    } else if (mode === 'restore') {
+      isDrawingRef.current = true;
+      lastPointRef.current = pt;
+      restoreSegment(pt, { x: pt.x + 0.1, y: pt.y + 0.1 });
     } else {
       cropStartRef.current = pt;
       setCropRect({ x: pt.x, y: pt.y, w: 0, h: 0 });
@@ -135,9 +194,13 @@ export const ImagePrepModal: React.FC<ImagePrepModalProps> = ({
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const pt = getCanvasPoint(e);
-    if (mode === 'eraser') {
+    if (mode === 'eraser' || mode === 'restore') {
       if (!isDrawingRef.current || !lastPointRef.current) return;
-      eraseSegment(lastPointRef.current, pt);
+      if (mode === 'eraser') {
+        eraseSegment(lastPointRef.current, pt);
+      } else {
+        restoreSegment(lastPointRef.current, pt);
+      }
       lastPointRef.current = pt;
     } else if (cropStartRef.current) {
       const start = cropStartRef.current;
@@ -164,7 +227,7 @@ export const ImagePrepModal: React.FC<ImagePrepModalProps> = ({
   };
 
   const handlePointerUp = () => {
-    if (mode === 'eraser' && isDrawingRef.current) {
+    if ((mode === 'eraser' || mode === 'restore') && isDrawingRef.current) {
       isDrawingRef.current = false;
       lastPointRef.current = null;
       pushHistorySnapshot();
@@ -187,29 +250,56 @@ export const ImagePrepModal: React.FC<ImagePrepModalProps> = ({
     setCropRect(null);
   };
 
-  const handleRotate90 = () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+  const rotateCanvas90 = (srcCanvas: HTMLCanvasElement) => {
     const temp = document.createElement('canvas');
-    temp.width = canvas.height;
-    temp.height = canvas.width;
+    temp.width = srcCanvas.height;
+    temp.height = srcCanvas.width;
     const tCtx = temp.getContext('2d');
     if (!tCtx) return;
-
     tCtx.translate(temp.width / 2, temp.height / 2);
     tCtx.rotate(Math.PI / 2);
-    tCtx.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
+    tCtx.drawImage(srcCanvas, -srcCanvas.width / 2, -srcCanvas.height / 2);
 
-    canvas.width = temp.width;
-    canvas.height = temp.height;
-    setImgDims({ w: temp.width, h: temp.height });
-
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    srcCanvas.width = temp.width;
+    srcCanvas.height = temp.height;
+    const ctx = srcCanvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) return;
     ctx.clearRect(0, 0, temp.width, temp.height);
     ctx.drawImage(temp, 0, 0);
+  };
+
+  const handleRotate90 = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    rotateCanvas90(canvas);
+    if (origCanvasRef.current) {
+      rotateCanvas90(origCanvasRef.current);
+    }
+    setImgDims({ w: canvas.width, h: canvas.height });
     setCropRect(null);
     pushHistorySnapshot();
+  };
+
+  const cropCanvasToRect = (
+    srcCanvas: HTMLCanvasElement,
+    cx: number,
+    cy: number,
+    cw: number,
+    ch: number,
+  ) => {
+    const temp = document.createElement('canvas');
+    temp.width = cw;
+    temp.height = ch;
+    const tCtx = temp.getContext('2d');
+    if (!tCtx) return;
+    tCtx.drawImage(srcCanvas, cx, cy, cw, ch, 0, 0, cw, ch);
+
+    srcCanvas.width = cw;
+    srcCanvas.height = ch;
+    const ctx = srcCanvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return;
+    ctx.clearRect(0, 0, cw, ch);
+    ctx.drawImage(temp, 0, 0);
   };
 
   const handleApplyCrop = () => {
@@ -220,21 +310,11 @@ export const ImagePrepModal: React.FC<ImagePrepModalProps> = ({
     const cx = Math.round(cropRect.x);
     const cy = Math.round(cropRect.y);
 
-    const temp = document.createElement('canvas');
-    temp.width = cw;
-    temp.height = ch;
-    const tCtx = temp.getContext('2d');
-    if (!tCtx) return;
-    tCtx.drawImage(canvas, cx, cy, cw, ch, 0, 0, cw, ch);
-
-    canvas.width = cw;
-    canvas.height = ch;
+    cropCanvasToRect(canvas, cx, cy, cw, ch);
+    if (origCanvasRef.current) {
+      cropCanvasToRect(origCanvasRef.current, cx, cy, cw, ch);
+    }
     setImgDims({ w: cw, h: ch });
-
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return;
-    ctx.clearRect(0, 0, cw, ch);
-    ctx.drawImage(temp, 0, 0);
     setCropRect(null);
     pushHistorySnapshot();
   };
@@ -280,7 +360,22 @@ export const ImagePrepModal: React.FC<ImagePrepModalProps> = ({
               }`}
             >
               <Eraser className="w-3.5 h-3.5" />
-              <span>ยางลบเก็บขอบ</span>
+              <span>ยางลบออก</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('restore');
+                setCropRect(null);
+              }}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                mode === 'restore'
+                  ? 'bg-emerald-600 text-white'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Paintbrush className="w-3.5 h-3.5" />
+              <span>แปรงเก็บไว้/กู้คืน</span>
             </button>
             <button
               type="button"
@@ -296,7 +391,7 @@ export const ImagePrepModal: React.FC<ImagePrepModalProps> = ({
             </button>
           </div>
 
-          {mode === 'eraser' && (
+          {(mode === 'eraser' || mode === 'restore') && (
             <div className="flex items-center gap-2 text-xs text-slate-300">
               <span>หัวแปรง:</span>
               <input
@@ -361,7 +456,7 @@ export const ImagePrepModal: React.FC<ImagePrepModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => loadIntoCanvas(imageUrl)}
+              onClick={() => loadIntoCanvas(imageUrl, originalImageUrl)}
               className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 cursor-pointer"
               title="คืนค่าเดิม"
             >
@@ -400,8 +495,10 @@ export const ImagePrepModal: React.FC<ImagePrepModalProps> = ({
         <div className="px-5 py-3.5 border-t border-slate-800 flex items-center justify-between bg-slate-900">
           <p className="text-[11px] text-slate-400">
             {mode === 'eraser'
-              ? 'ลากเมาส์เพื่อลบส่วนที่ต้องการให้โปร่งใส'
-              : 'ลากกรอบบนภาพแล้วกด "ยืนยันตัดขอบ"'}
+              ? 'ลากเมาส์เพื่อลบส่วนที่ไม่ต้องการให้โปร่งใส'
+              : mode === 'restore'
+                ? 'ลากเมาส์ระบายทับส่วนที่ต้องการเก็บไว้ / กู้คืนจากภาพต้นฉบับ'
+                : 'ลากกรอบบนภาพแล้วกด "ยืนยันตัดขอบ"'}
           </p>
           <div className="flex items-center gap-2">
             <button
