@@ -27,7 +27,10 @@ import { ImagePrepModal } from './ImagePrepModal';
 import { BANNER_PRESETS, pickClosestAspectRatio } from '../constants/presets';
 import { BannerPreset, CopyVariant } from '../types/banner';
 import { generateBackgroundImage, generateBannerCopies } from '../utils/api';
-import { removeSolidBackground } from '../utils/bgRemover';
+import {
+  removeBackgroundWithAi,
+  removeSolidBackground,
+} from '../utils/bgRemover';
 import {
   addImageToCanvas,
   applyVariantToCanvas,
@@ -76,6 +79,10 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
   const [cleanProductUrl, setCleanProductUrl] = useState<string>('');
   const [tolerance, setTolerance] = useState<number>(36);
   const [removingBg, setRemovingBg] = useState(false);
+  const [bgProgress, setBgProgress] = useState<{
+    percent: number;
+    label: string;
+  } | null>(null);
   const [rawLogoUrl, setRawLogoUrl] = useState<string>('');
   const [prepTarget, setPrepTarget] = useState<'product' | 'logo' | null>(null);
   const [scenePreset, setScenePreset] = useState<string>(
@@ -196,7 +203,30 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
     e.target.value = '';
   };
 
-  const handleRemoveBg = async () => {
+  const handleRemoveBgAi = async () => {
+    if (!rawProductUrl) return;
+    setRemovingBg(true);
+    setBgProgress({ percent: 0, label: 'กำลังเตรียมโมเดล AI...' });
+    onError('');
+    try {
+      const result = await removeBackgroundWithAi(
+        rawProductUrl,
+        (percent, label) => setBgProgress({ percent, label }),
+      );
+      setCleanProductUrl(result);
+    } catch (err) {
+      onError(
+        err instanceof Error
+          ? `AI ลบพื้นหลังไม่สำเร็จ: ${err.message}`
+          : 'AI ลบพื้นหลังไม่สำเร็จ',
+      );
+    } finally {
+      setRemovingBg(false);
+      setBgProgress(null);
+    }
+  };
+
+  const handleRemoveBgFast = async () => {
     if (!rawProductUrl) return;
     setRemovingBg(true);
     try {
@@ -571,30 +601,34 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
                     />
                   </div>
 
-                  <div>
-                    <div className="flex justify-between text-[11px] text-slate-400 mb-1">
-                      <span>ความแรงการลบพื้นหลัง (Tolerance)</span>
-                      <span>{tolerance}</span>
+                  {bgProgress && (
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-[11px] text-amber-300">
+                        <span>{bgProgress.label}</span>
+                        <span>{bgProgress.percent}%</span>
+                      </div>
+                      <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-amber-400 transition-all duration-200"
+                          style={{ width: `${bgProgress.percent}%` }}
+                        />
+                      </div>
                     </div>
-                    <input
-                      type="range"
-                      min={10}
-                      max={90}
-                      value={tolerance}
-                      onChange={(e) => setTolerance(Number(e.target.value))}
-                      className="w-full accent-indigo-500"
-                    />
-                  </div>
+                  )}
 
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={handleRemoveBg}
+                      onClick={handleRemoveBgAi}
                       disabled={removingBg}
-                      className="flex items-center justify-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-white py-2 rounded-lg text-xs cursor-pointer"
+                      className="flex items-center justify-center gap-1.5 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-bold py-2 rounded-lg text-xs cursor-pointer"
                     >
-                      <Scissors className="w-3.5 h-3.5 text-amber-400" />
-                      <span>{removingBg ? 'กำลังลบ...' : 'ลบพื้นหลัง'}</span>
+                      {removingBg ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5" />
+                      )}
+                      <span>{removingBg ? 'กำลังตัด...' : 'AI ลบพื้นหลังเนียน'}</span>
                     </button>
                     <button
                       type="button"
@@ -605,6 +639,37 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
                       <span>ตัดขอบ/ยางลบ</span>
                     </button>
                   </div>
+
+                  <details className="text-[11px] text-slate-400 bg-slate-900/60 rounded-lg px-2.5 py-1.5 border border-slate-800/80">
+                    <summary className="cursor-pointer select-none hover:text-slate-200">
+                      ตัวเลือกเสริม: ลบสีพื้นแบบเร็ว (ภาพพื้นขาว/สีเดียว)
+                    </summary>
+                    <div className="pt-2 space-y-2">
+                      <div>
+                        <div className="flex justify-between text-[11px] text-slate-400 mb-1">
+                          <span>ความแรง (Tolerance)</span>
+                          <span>{tolerance}</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={10}
+                          max={90}
+                          value={tolerance}
+                          onChange={(e) => setTolerance(Number(e.target.value))}
+                          className="w-full accent-indigo-500"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleRemoveBgFast}
+                        disabled={removingBg}
+                        className="w-full flex items-center justify-center gap-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 py-1.5 rounded-lg text-xs cursor-pointer"
+                      >
+                        <Scissors className="w-3.5 h-3.5 text-amber-400" />
+                        <span>ลบสีพื้นแบบเร็ว</span>
+                      </button>
+                    </div>
+                  </details>
 
                   <button
                     type="button"

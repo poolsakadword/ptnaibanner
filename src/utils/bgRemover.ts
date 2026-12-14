@@ -1,5 +1,37 @@
+import { removeBackground } from '@imgly/background-removal';
+
 /**
- * ลบพื้นหลังรูปสินค้าฝั่ง Browser โดยสุ่มสีพื้นหลังจากขอบทั้ง 4 มุม
+ * ลบพื้นหลังด้วย AI (@imgly/background-removal) รันในเบราว์เซอร์ฟรี 100%
+ */
+export async function removeBackgroundWithAi(
+  imageSrc: string,
+  onProgress?: (percent: number, stageLabel: string) => void,
+): Promise<string> {
+  const blob = await removeBackground(imageSrc, {
+    progress: (key, current, total) => {
+      if (!onProgress || !total) return;
+      const pct = Math.min(100, Math.round((current / total) * 100));
+      const label = key.includes('fetch')
+        ? 'กำลังโหลดโมเดล AI (ครั้งแรก)...'
+        : 'กำลังตัดพื้นหลังด้วย AI...';
+      onProgress(pct, label);
+    },
+  });
+
+  return blobToDataUrl(blob);
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์ผลลัพธ์ได้'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+/**
+ * ลบพื้นหลังสีพื้นฝั่ง Browser โดยสุ่มสีพื้นหลังจากขอบทั้ง 4 มุม
  * แล้วทำ Flood-fill จากขอบภาพพร้อม Feather ขอบให้เนียนตา
  */
 export async function removeSolidBackground(
