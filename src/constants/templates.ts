@@ -138,3 +138,22 @@ export const ECOM_STICKERS: StickerPreset[] = [
   { id: 'stk-hot', text: 'สินค้าขายดี', bgColor: '#ef4444', textColor: '#ffffff' },
   { id: 'stk-50', text: 'ลดสูงสุด 50%', bgColor: '#ec4899', textColor: '#ffffff' },
 ];
+
+export interface BrandLogoPreset {
+  id: string;
+  name: string;
+  url: string;
+}
+
+export const PTN_LOGO_PRESETS: BrandLogoPreset[] = [
+  {
+    id: 'ptn-badge',
+    name: 'PTN Center (ไอคอนเขียว)',
+    url: '/logos/ptn-center-badge.png',
+  },
+  {
+    id: 'ptn-text',
+    name: 'PTN Center (พื้นใส)',
+    url: '/logos/ptn-center-text.png',
+  },
+];

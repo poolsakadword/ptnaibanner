@@ -16,7 +16,7 @@ import {
   Tag,
   Shapes,
 } from 'lucide-react';
-import { ECOM_STICKERS, THAI_TEMPLATES } from '../constants/templates';
+import { ECOM_STICKERS, PTN_LOGO_PRESETS, THAI_TEMPLATES } from '../constants/templates';
 import {
   addPriceTagGroup,
   addQrCodeToCanvas,
@@ -669,11 +669,38 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
               )}
             </div>
 
-            {/* Brand Logo Upload */}
+            {/* Brand Logo Upload & Presets */}
             <div className="pt-4 border-t border-slate-800 space-y-3">
               <h3 className="text-xs font-semibold text-slate-300">
                 2. โลโก้แบรนด์ (Brand Logo)
               </h3>
+
+              <div className="grid grid-cols-2 gap-2">
+                {PTN_LOGO_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => setRawLogoUrl(preset.url)}
+                    className={`flex flex-col items-center gap-1.5 p-2 rounded-xl border transition cursor-pointer ${
+                      rawLogoUrl === preset.url
+                        ? 'bg-indigo-600/20 border-indigo-500'
+                        : 'bg-slate-950/70 border-slate-800 hover:border-slate-700'
+                    }`}
+                  >
+                    <div className="checkerboard-bg w-full h-14 rounded-lg flex items-center justify-center p-1.5">
+                      <img
+                        src={preset.url}
+                        alt={preset.name}
+                        className="max-h-full max-w-full object-contain"
+                      />
+                    </div>
+                    <span className="text-[10px] text-slate-300 truncate w-full text-center">
+                      {preset.name}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
               <input
                 ref={logoInputRef}
                 type="file"
@@ -684,10 +711,10 @@ export const AiStudioPanel: React.FC<AiStudioPanelProps> = ({
               <button
                 type="button"
                 onClick={() => logoInputRef.current?.click()}
-                className="w-full flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-700 rounded-xl py-2.5 text-xs text-slate-200 transition cursor-pointer"
+                className="w-full flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-700 rounded-xl py-2 text-xs text-slate-200 transition cursor-pointer"
               >
                 <ImagePlus className="w-4 h-4 text-emerald-400" />
-                <span>อัปโหลดโลโก้แบรนด์</span>
+                <span>หรืออัปโหลดโลโก้อื่น</span>
               </button>
 
               {rawLogoUrl && (

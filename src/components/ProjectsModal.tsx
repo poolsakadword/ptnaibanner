@@ -12,6 +12,7 @@ import {
   ImagePlus,
 } from 'lucide-react';
 import { THAI_FONTS } from '../constants/presets';
+import { PTN_LOGO_PRESETS } from '../constants/templates';
 import { addImageToCanvas, getObjectData } from '../utils/canvasLayout';
 import {
   BrandKit,
@@ -451,6 +452,25 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                       {brandKit.logoDataUrl ? 'เปลี่ยนโลโก้' : 'อัปโหลดโลโก้'}
                     </span>
                   </button>
+                  {PTN_LOGO_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        const next = { ...brandKit, logoDataUrl: preset.url };
+                        setBrandKit(next);
+                        saveBrandKit(next);
+                      }}
+                      className="checkerboard-bg w-12 h-12 rounded-xl p-1 border border-slate-700 hover:border-indigo-500 flex items-center justify-center cursor-pointer"
+                      title={preset.name}
+                    >
+                      <img
+                        src={preset.url}
+                        alt={preset.name}
+                        className="max-w-full max-h-full object-contain"
+                      />
+                    </button>
+                  ))}
                 </div>
               </div>
 
